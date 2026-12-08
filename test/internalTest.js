@@ -696,7 +696,10 @@ for (const supportedVersion of mineflayer.testedVersions) {
             // Outlive the 1.5 s reply delay.
             await sleep(1700)
 
-            assert.deepStrictEqual(sent, [], `movement packets written after the transfer began: ${sent.join(', ')}`)
+            // 26.3+ has no deferred reply: the teleport is confirmed at once and physics resumes, so
+            // movement in play before the transfer starts is expected. Nothing may follow it.
+            const afterTransfer = bot.supportFeature('teleportConfirmHasPosition') ? sent.filter(s => !s.endsWith(' in play')) : sent
+            assert.deepStrictEqual(afterTransfer, [], `movement packets written after the transfer began: ${sent.join(', ')}`)
             done()
           } catch (err) {
             done(err)
