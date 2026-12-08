@@ -46,16 +46,19 @@ function SUITES (ctx, jdk) {
 const INSTALL = ['install', '--no-save', '--no-audit', '--no-fund']
 
 // Installs the workspace clones (copies, not links: --install-links) into
-// mineflayer and minecraft-protocol, without touching package.json or the lock
-// file, so the suites test the local work rather than what is on GitHub.
-async function linkLocal (ctx) {
+// mineflayer, minecraft-protocol and prismarine-chunk, without touching
+// package.json or the lock file, so the suites test the local work rather than
+// what is on GitHub or npm. chunk has no direct minecraft-data dependency: its
+// tests reach it through prismarine-registry, which takes the top-level copy.
+async function linkLocal (ctx, { npm: npmRun = npm, exists = fs.existsSync, toolsDeps = ensureToolsDeps } = {}) {
   const { data, protocol, chunk } = ctx.ws.repos
   for (const dir of [data, chunk]) {
-    if (!fs.existsSync(path.join(dir, 'node_modules'))) await npm(INSTALL, { cwd: dir })
+    if (!exists(path.join(dir, 'node_modules'))) await npmRun(INSTALL, { cwd: dir })
   }
-  await ensureToolsDeps(path.join(data, 'minecraft-data', 'tools', 'js'))
-  await npm([...INSTALL, '--install-links', data, protocol, chunk], { cwd: ctx.ws.mineflayer })
-  await npm([...INSTALL, '--install-links', data], { cwd: protocol })
+  await toolsDeps(path.join(data, 'minecraft-data', 'tools', 'js'))
+  await npmRun([...INSTALL, '--install-links', data, protocol, chunk], { cwd: ctx.ws.mineflayer })
+  await npmRun([...INSTALL, '--install-links', data], { cwd: protocol })
+  await npmRun([...INSTALL, '--install-links', data], { cwd: chunk })
 }
 
 module.exports = { SUITES, linkLocal, mochaCounts, javaEnv }

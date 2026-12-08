@@ -6,7 +6,7 @@ const path = require('path')
 const { workspace } = require('../lib/workspace')
 const { git } = require('../lib/git')
 const { loadState } = require('../lib/state')
-const { SUITES, mochaCounts } = require('../lib/suites')
+const { SUITES, mochaCounts, linkLocal } = require('../lib/suites')
 const verify = require('../lib/stages/verify')
 
 const ID = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid']
@@ -97,6 +97,19 @@ describe('verify', function () {
       assert.deepStrictEqual(s.args.slice(-2), ['-g', '26.3v'])
       assert.strictEqual(s.env.JAVA_HOME, '/jdk')
     }
+  })
+
+  // chunk's tests reach minecraft-data through prismarine-registry, which resolves the top-level
+  // copy: without the local clone there it is npm's, which has no data for a new version
+  it('installs the local data clone into mineflayer, minecraft-protocol and prismarine-chunk', async () => {
+    const calls = []
+    const w = { ...workspace(), repos: { data: '/r/data', protocol: '/r/protocol', chunk: '/r/chunk' }, mineflayer: '/r/mineflayer' }
+    await linkLocal({ ws: w }, { npm: async (args, { cwd }) => calls.push([cwd, args.filter(a => a.startsWith('/r/'))]), exists: () => true, toolsDeps: async () => {} })
+    assert.deepStrictEqual(calls, [
+      ['/r/mineflayer', ['/r/data', '/r/protocol', '/r/chunk']],
+      ['/r/protocol', ['/r/data']],
+      ['/r/chunk', ['/r/data']]
+    ])
   })
 
   it('reads mocha counts', () => {
