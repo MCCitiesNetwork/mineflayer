@@ -1,0 +1,106 @@
+/* eslint-env mocha */
+const assert = require('assert')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { workspace } = require('../lib/workspace')
+const { git } = require('../lib/git')
+const { loadState } = require('../lib/state')
+const { SUITES, mochaCounts } = require('../lib/suites')
+const verify = require('../lib/stages/verify')
+
+const ID = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid']
+
+async function repo (dir) {
+  fs.mkdirSync(dir, { recursive: true })
+  await git(dir, 'init', '-q')
+  fs.writeFileSync(path.join(dir, 'file.txt'), 'one\n')
+  await git(dir, 'add', '.')
+  await git(dir, ...ID, 'commit', '-q', '-m', 'one')
+  return dir
+}
+
+// A suite that prints mocha-like counts and exits with the given code.
+const fake = (name, cwd, out, code = 0, extra = '') => ({
+  name, cwd, cmd: process.execPath, args: ['-e', `${extra}console.log(${JSON.stringify(out)}); process.exit(${code})`], counts: mochaCounts
+})
+
+describe('verify', function () {
+  this.timeout(30000)
+  const saved = process.env.MC_UPGRADE_HOME
+  let ws, ctx
+  beforeEach(async () => {
+    process.env.MC_UPGRADE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-upgrade-verify-'))
+    const base = workspace()
+    ws = {
+      ...base,
+      mineflayer: await repo(path.join(base.home, 'mineflayer')),
+      repos: { data: await repo(path.join(base.home, 'data')), protocol: await repo(path.join(base.home, 'protocol')), chunk: await repo(path.join(base.home, 'chunk')) }
+    }
+    ctx = suites => ({ from: '9.8', to: '9.9', ws, state: { stages: {} }, log: () => {}, deps: { suites: () => suites, linkLocal: async () => {}, jdk: async () => ({ home: 'jdk' }) } })
+  })
+  after(() => { if (saved === undefined) delete process.env.MC_UPGRADE_HOME; else process.env.MC_UPGRADE_HOME = saved })
+
+  it('fails when any suite fails and still runs the rest', async () => {
+    const r = await verify.run(ctx([
+      fake('a', ws.repos.data, '  2 passing'),
+      fake('b', ws.repos.protocol, '  1 passing\n  1 failing', 1),
+      fake('c', ws.repos.chunk, '  3 passing\n  1 pending')
+    ]))
+    assert.strictEqual(r.ok, false)
+    assert.deepStrictEqual(r.details.suites.map(s => [s.name, s.ok, s.passing, s.failing, s.pending]), [
+      ['a', true, 2, 0, 0], ['b', false, 1, 1, 0], ['c', true, 3, 0, 1]
+    ])
+    assert.strictEqual(loadState('9.9').shas, undefined, 'no SHAs recorded for a failed verify')
+  })
+
+  it('fails a test suite that exits 0 having run no tests (a version filter that matched nothing)', async () => {
+    const r = await verify.run(ctx([fake('external 9.9', ws.mineflayer, '  0 passing')]))
+    assert.strictEqual(r.ok, false)
+    assert.strictEqual(r.details.suites[0].note, 'no tests ran')
+  })
+
+  it('refuses a repo with uncommitted changes, naming it, and runs nothing', async () => {
+    fs.writeFileSync(path.join(ws.repos.protocol, 'file.txt'), 'two\n')
+    const marker = path.join(ws.home, 'ran')
+    const r = await verify.run(ctx([fake('a', ws.repos.data, '  1 passing', 0, `require('fs').writeFileSync(${JSON.stringify(marker)}, '');`)]))
+    assert.strictEqual(r.ok, false)
+    assert.ok(r.details.error.includes(ws.repos.protocol), r.details.error)
+    assert.ok(!fs.existsSync(marker))
+  })
+
+  it('fails when a suite leaves tracked changes behind (generated files not committed)', async () => {
+    const file = path.join(ws.repos.data, 'file.txt')
+    const r = await verify.run(ctx([fake('build', ws.repos.data, '', 0, `require('fs').writeFileSync(${JSON.stringify(file)}, 'regenerated');`)]))
+    assert.strictEqual(r.ok, false)
+    assert.deepStrictEqual(Object.keys(r.details.dirtyAfter), [ws.repos.data])
+  })
+
+  it('records the four repos commit SHAs on success', async () => {
+    const r = await verify.run(ctx([fake('a', ws.repos.data, '  1 passing')]))
+    assert.strictEqual(r.ok, true, JSON.stringify(r.details))
+    const want = {}
+    for (const [name, dir] of [['node-minecraft-data', ws.repos.data], ['node-minecraft-protocol', ws.repos.protocol], ['prismarine-chunk', ws.repos.chunk], ['mineflayer', ws.mineflayer]]) {
+      want[name] = await git(dir, 'rev-parse', 'HEAD')
+    }
+    assert.deepStrictEqual(loadState('9.9').shas, want)
+    assert.deepStrictEqual(r.details.shas, want)
+  })
+
+  it('runs the suites in the planned order, the version-filtered ones with -g "<to>v" and the new JDK', () => {
+    const suites = SUITES({ to: '26.3', ws: workspace() }, { home: '/jdk' })
+    assert.deepStrictEqual(suites.map(s => s.name), [
+      'data: build protocol.json', 'data: tools/js tests', 'node-minecraft-data: generate', 'node-minecraft-data: mocha',
+      'protocol: standard', 'protocol: tests 26.3', 'chunk: tests', 'mineflayer: standard', 'mineflayer: internal tests', 'mineflayer: external tests 26.3'
+    ])
+    for (const s of suites.filter(s => /26\.3$/.test(s.name))) {
+      assert.deepStrictEqual(s.args.slice(-2), ['-g', '26.3v'])
+      assert.strictEqual(s.env.JAVA_HOME, '/jdk')
+    }
+  })
+
+  it('reads mocha counts', () => {
+    assert.deepStrictEqual(mochaCounts('\n  1657 passing (3m)\n  2 pending\n  1 failing\n'), { passing: 1657, failing: 1, pending: 2 })
+    assert.deepStrictEqual(mochaCounts('no tests'), { passing: 0, failing: 0, pending: 0 })
+  })
+})

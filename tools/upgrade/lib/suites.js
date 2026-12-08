@@ -1,0 +1,61 @@
+// The test suites verify runs, in order, against the workspace clones.
+// Tools run as `node <bin>` from each repo's own node_modules: npm's .cmd
+// shims would need a shell on Windows.
+const path = require('path')
+const { npm } = require('./proc')
+const { ensureToolsDeps } = require('./entity-metadata')
+const fs = require('fs')
+
+function mochaCounts (stdout = '') {
+  const n = re => { const m = re.exec(stdout); return m ? Number(m[1]) : 0 }
+  return { passing: n(/(\d+) passing/), failing: n(/(\d+) failing/), pending: n(/(\d+) pending/) }
+}
+
+const mocha = dir => path.join(dir, 'node_modules', 'mocha', 'bin', 'mocha.js')
+const standard = dir => path.join(dir, 'node_modules', 'standard', 'bin', 'cmd.cjs')
+
+// The environment with the version's JDK first on the path, for the suites that start a server.
+function javaEnv (jdk, base = process.env) {
+  const env = { ...base, JAVA_HOME: jdk.home }
+  const key = Object.keys(env).find(k => k.toLowerCase() === 'path') || 'PATH'
+  env[key] = path.join(jdk.home, 'bin') + path.delimiter + (env[key] || '')
+  return env
+}
+
+function SUITES (ctx, jdk) {
+  const { data, protocol, chunk } = ctx.ws.repos
+  const mf = ctx.ws.mineflayer
+  const toolsJs = path.join(data, 'minecraft-data', 'tools', 'js')
+  const node = process.execPath
+  const grep = ['-g', `${ctx.to}v`]
+  const env = javaEnv(jdk)
+  return [
+    { name: 'data: build protocol.json', cwd: toolsJs, cmd: node, args: ['compileProtocol.js'] },
+    { name: 'data: tools/js tests', cwd: toolsJs, cmd: node, args: [mocha(toolsJs), '--exit', '--reporter', 'spec'], counts: mochaCounts },
+    { name: 'node-minecraft-data: generate', cwd: data, cmd: node, args: [path.join('bin', 'generate_data.js')] },
+    { name: 'node-minecraft-data: mocha', cwd: data, cmd: node, args: [mocha(data), '--exit'], counts: mochaCounts },
+    { name: 'protocol: standard', cwd: protocol, cmd: node, args: [standard(protocol)] },
+    { name: `protocol: tests ${ctx.to}`, cwd: protocol, cmd: node, args: [mocha(protocol), '--recursive', '--reporter', 'spec', '--exit', ...grep], env, counts: mochaCounts },
+    { name: 'chunk: tests', cwd: chunk, cmd: node, args: [mocha(chunk), '--reporter', 'spec', '--exit'], counts: mochaCounts },
+    { name: 'mineflayer: standard', cwd: mf, cmd: node, args: [standard(mf)] },
+    { name: 'mineflayer: internal tests', cwd: mf, cmd: node, args: [mocha(mf), '--reporter', 'spec', '--exit', 'test/internalTest.js'], counts: mochaCounts },
+    { name: `mineflayer: external tests ${ctx.to}`, cwd: mf, cmd: node, args: [mocha(mf), '--reporter', './test/common/durationsReporter.js', '--exit', ...grep], env, counts: mochaCounts }
+  ]
+}
+
+const INSTALL = ['install', '--no-save', '--no-audit', '--no-fund']
+
+// Installs the workspace clones (copies, not links: --install-links) into
+// mineflayer and minecraft-protocol, without touching package.json or the lock
+// file, so the suites test the local work rather than what is on GitHub.
+async function linkLocal (ctx) {
+  const { data, protocol, chunk } = ctx.ws.repos
+  for (const dir of [data, chunk]) {
+    if (!fs.existsSync(path.join(dir, 'node_modules'))) await npm(INSTALL, { cwd: dir })
+  }
+  await ensureToolsDeps(path.join(data, 'minecraft-data', 'tools', 'js'))
+  await npm([...INSTALL, '--install-links', data, protocol, chunk], { cwd: ctx.ws.mineflayer })
+  await npm([...INSTALL, '--install-links', data], { cwd: protocol })
+}
+
+module.exports = { SUITES, linkLocal, mochaCounts, javaEnv }
