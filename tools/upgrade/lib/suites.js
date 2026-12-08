@@ -27,18 +27,23 @@ function SUITES (ctx, jdk) {
   const mf = ctx.ws.mineflayer
   const toolsJs = path.join(data, 'minecraft-data', 'tools', 'js')
   const node = process.execPath
-  const grep = ['-g', `${ctx.to}v`]
+  // mocha's -g is a regular expression: escape the dots
+  const grepFor = v => ['-g', `${v.replace(/\./g, '\\.')}v`]
+  const grep = grepFor(ctx.to)
+  // the versions mineflayer tests, read from the checkout under test
+  const { testedVersions } = require(path.join(mf, 'lib', 'version.js'))
   const env = javaEnv(jdk)
   return [
-    { name: 'data: build protocol.json', cwd: toolsJs, cmd: node, args: ['compileProtocol.js'] },
+    { name: 'data: build protocol.json', cwd: toolsJs, cmd: node, args: ['compileProtocol.js'], serial: true },
     { name: 'data: tools/js tests', cwd: toolsJs, cmd: node, args: [mocha(toolsJs), '--exit', '--reporter', 'spec'], counts: mochaCounts },
-    { name: 'node-minecraft-data: generate', cwd: data, cmd: node, args: [path.join('bin', 'generate_data.js')] },
+    { name: 'node-minecraft-data: generate', cwd: data, cmd: node, args: [path.join('bin', 'generate_data.js')], serial: true },
     { name: 'node-minecraft-data: mocha', cwd: data, cmd: node, args: [mocha(data), '--exit'], counts: mochaCounts },
     { name: 'protocol: standard', cwd: protocol, cmd: node, args: [standard(protocol)] },
     { name: `protocol: tests ${ctx.to}`, cwd: protocol, cmd: node, args: [mocha(protocol), '--recursive', '--reporter', 'spec', '--exit', ...grep], env, counts: mochaCounts },
     { name: 'chunk: tests', cwd: chunk, cmd: node, args: [mocha(chunk), '--reporter', 'spec', '--exit'], counts: mochaCounts },
     { name: 'mineflayer: standard', cwd: mf, cmd: node, args: [standard(mf)] },
-    { name: 'mineflayer: internal tests', cwd: mf, cmd: node, args: [mocha(mf), '--reporter', 'spec', '--exit', 'test/internalTest.js'], counts: mochaCounts },
+    // one process per version, as CI does: they run in parallel
+    ...testedVersions.map(v => ({ name: `mineflayer: internal tests ${v}`, cwd: mf, cmd: node, args: [mocha(mf), '--reporter', 'spec', '--exit', 'test/internalTest.js', ...grepFor(v)], counts: mochaCounts })),
     { name: `mineflayer: external tests ${ctx.to}`, cwd: mf, cmd: node, args: [mocha(mf), '--reporter', './test/common/durationsReporter.js', '--exit', ...grep], env, counts: mochaCounts }
   ]
 }

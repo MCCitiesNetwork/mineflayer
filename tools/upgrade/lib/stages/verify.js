@@ -1,4 +1,5 @@
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const mojang = require('../mojang')
 const { findJdk } = require('../java')
@@ -24,7 +25,7 @@ module.exports = {
   name: 'verify',
   requires: ['data'],
   async run (ctx) {
-    const deps = { suites: SUITES, linkLocal, jdk: defaultJdk, ...ctx.deps }
+    const deps = { suites: SUITES, linkLocal, jdk: defaultJdk, concurrency: Math.max(2, Math.floor(os.cpus().length / 2)), ...ctx.deps }
     const repos = repoList(ctx.ws)
     const before = {}
     const untracked = {}
@@ -41,8 +42,10 @@ module.exports = {
 
     const logDir = path.join(ctx.ws.work(ctx.to), 'verify')
     fs.mkdirSync(logDir, { recursive: true })
-    const suites = []
-    for (const [i, suite] of deps.suites(ctx, jdk).entries()) {
+    const list = deps.suites(ctx, jdk)
+    const suites = new Array(list.length)
+    const runOne = async i => {
+      const suite = list[i]
       ctx.log(suite.name)
       let ok = true
       let out
@@ -57,8 +60,16 @@ module.exports = {
       const counts = suite.counts ? suite.counts(out.stdout) : { passing: 0, failing: 0, pending: 0 }
       // a version filter that matches nothing passes with no tests: that is not a pass
       const empty = !!suite.counts && ok && counts.passing === 0
-      suites.push({ name: suite.name, ok: ok && !empty, ...counts, ...(empty ? { note: 'no tests ran' } : {}), log })
+      suites[i] = { name: suite.name, ok: ok && !empty, ...counts, ...(empty ? { note: 'no tests ran' } : {}), log }
+      ctx.log(`${suite.name}: ${suites[i].ok ? 'ok' : 'FAILED'} (${counts.passing} passing, ${counts.failing} failing)`)
     }
+    // The serial suites (the data build, generated indexes) first, in order; the rest
+    // read their output and run in a pool.
+    const indexes = list.map((s, i) => i)
+    for (const i of indexes.filter(i => list[i].serial)) await runOne(i)
+    const queue = indexes.filter(i => !list[i].serial)
+    const worker = async () => { while (queue.length) await runOne(queue.shift()) }
+    await Promise.all(Array.from({ length: Math.max(1, deps.concurrency) }, worker))
 
     const dirtyAfter = {}
     for (const [, dir] of repos) {

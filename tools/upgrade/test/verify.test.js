@@ -87,16 +87,41 @@ describe('verify', function () {
     assert.deepStrictEqual(r.details.shas, want)
   })
 
-  it('runs the suites in the planned order, the version-filtered ones with -g "<to>v" and the new JDK', () => {
+  it('runs the data build and generate step first, then the rest, mineflayer internal tests one process per version', () => {
     const suites = SUITES({ to: '26.3', ws: workspace() }, { home: '/jdk' })
-    assert.deepStrictEqual(suites.map(s => s.name), [
-      'data: build protocol.json', 'data: tools/js tests', 'node-minecraft-data: generate', 'node-minecraft-data: mocha',
-      'protocol: standard', 'protocol: tests 26.3', 'chunk: tests', 'mineflayer: standard', 'mineflayer: internal tests', 'mineflayer: external tests 26.3'
+    const versions = require('../../../lib/version').testedVersions
+    assert.deepStrictEqual(suites.filter(s => s.serial).map(s => s.name), ['data: build protocol.json', 'node-minecraft-data: generate'])
+    assert.deepStrictEqual(suites.filter(s => !s.serial).map(s => s.name), [
+      'data: tools/js tests', 'node-minecraft-data: mocha', 'protocol: standard', 'protocol: tests 26.3', 'chunk: tests',
+      'mineflayer: standard', ...versions.map(v => `mineflayer: internal tests ${v}`), 'mineflayer: external tests 26.3'
     ])
-    for (const s of suites.filter(s => /26\.3$/.test(s.name))) {
-      assert.deepStrictEqual(s.args.slice(-2), ['-g', '26.3v'])
+    const internal = suites.find(s => s.name === 'mineflayer: internal tests 1.21.1')
+    assert.deepStrictEqual(internal.args.slice(-3), ['test/internalTest.js', '-g', '1\\.21\\.1v'])
+    for (const s of suites.filter(s => / 26\.3$/.test(s.name) && !/internal/.test(s.name))) {
+      assert.deepStrictEqual(s.args.slice(-2), ['-g', '26\\.3v'])
       assert.strictEqual(s.env.JAVA_HOME, '/jdk')
     }
+  })
+
+  it('runs the parallel suites concurrently and reports them in list order', async () => {
+    const sleepy = (name, ms) => ({ ...fake(name, ws.repos.data, '  1 passing', 0, `const t = Date.now(); while (Date.now() - t < ${ms});`) })
+    const c = ctx([sleepy('a', 800), sleepy('b', 800), sleepy('c', 800), sleepy('d', 100)])
+    c.deps.concurrency = 4
+    const start = Date.now()
+    const r = await verify.run(c)
+    assert.strictEqual(r.ok, true, JSON.stringify(r.details))
+    assert.ok(Date.now() - start < 2200, `took ${Date.now() - start}ms`)
+    assert.deepStrictEqual(r.details.suites.map(s => s.name), ['a', 'b', 'c', 'd'])
+  })
+
+  it('finishes the serial suites before any parallel one starts', async () => {
+    const marker = path.join(ws.home, 'built')
+    const serial = { ...fake('build', ws.repos.data, '', 0, `const t = Date.now(); while (Date.now() - t < 500); require('fs').writeFileSync(${JSON.stringify(marker)}, '');`), counts: undefined, serial: true }
+    const check = fake('uses the build', ws.repos.data, '  1 passing', 0, `if (!require('fs').existsSync(${JSON.stringify(marker)})) process.exit(1);`)
+    const c = ctx([check, serial])
+    c.deps.concurrency = 4
+    const r = await verify.run(c)
+    assert.strictEqual(r.ok, true, JSON.stringify(r.details.suites))
   })
 
   // chunk's tests reach minecraft-data through prismarine-registry, which resolves the top-level
