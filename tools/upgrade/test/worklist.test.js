@@ -34,6 +34,19 @@ describe('worklist', function () {
     assert.doesNotMatch(text, /two/)
   })
 
+  it('a write keeps the sections it was not given, replacing the ones it was in place', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wl-')), 'worklist.md')
+    writeWorklist(file, [{ title: 'Packets', items: [{ text: 'p1' }] }, { title: 'Codecs', items: [{ text: 'c1' }] }], { title: 'T' })
+    writeWorklist(file, [{ title: 'Extractor', items: [{ text: 'port it' }] }])
+    writeWorklist(file, [{ title: 'Packets', items: [{ text: 'p2' }] }])
+    const text = fs.readFileSync(file, 'utf8')
+    assert.deepStrictEqual(text.match(/^## .*/gm), ['## Packets', '## Codecs', '## Extractor'])
+    assert.match(text, /^# T$/m)
+    assert.match(text, /- \[ \] p2/)
+    assert.doesNotMatch(text, /p1/)
+    assert.deepStrictEqual(countOpen(file), { open: 3, done: 0 })
+  })
+
   it('names a decompiled source file for every behaviour check', () => {
     assert.ok(BEHAVIOUR_CHECKS.length >= 5)
     for (const c of BEHAVIOUR_CHECKS) assert.match(c.file, /^net\/minecraft\/.+\.java$/)

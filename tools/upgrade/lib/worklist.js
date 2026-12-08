@@ -28,26 +28,52 @@ function countOpen (file) {
 
 const itemLine = item => item.text + (item.ref ? ` (${item.ref})` : '')
 
-// Writes the worklist. Items already ticked in an existing file stay ticked,
-// so re-running diff keeps the agent's progress.
-function writeWorklist (file, sections, { title = 'Upgrade worklist' } = {}) {
+const INTRO = 'Tick an item (`- [x]`) once it is handled or confirmed to need nothing. Re-running a stage keeps ticks.'
+
+// Splits an existing worklist into its title and its sections' raw lines.
+function readSections (file) {
+  const sections = []
+  let title = null
+  if (!fs.existsSync(file)) return { title, sections }
+  let cur = null
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    let m
+    if (!title && (m = /^# (.*)$/.exec(line))) title = m[1]
+    else if ((m = /^## (.*)$/.exec(line))) sections.push(cur = { title: m[1], lines: [line] })
+    else if (cur) cur.lines.push(line)
+  }
+  for (const s of sections) while (s.lines.length && s.lines[s.lines.length - 1] === '') s.lines.pop()
+  return { title, sections }
+}
+
+// Writes the given sections into the worklist: a section already in the file is
+// replaced where it stands, a new one is appended, and sections not given are
+// kept as they are. Items already ticked stay ticked, so re-running a stage
+// keeps the agent's progress.
+function writeWorklist (file, sections, { title } = {}) {
+  const existing = readSections(file)
   const done = new Set()
-  if (fs.existsSync(file)) {
-    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+  for (const s of existing.sections) {
+    for (const line of s.lines) {
       const m = BOX.exec(line)
       if (m && m[1] !== ' ') done.add(m[2])
     }
   }
-  const out = [`# ${title}`, '', 'Tick an item (`- [x]`) once it is handled or confirmed to need nothing. Re-running `diff` keeps ticks.', '']
-  for (const s of sections) {
-    out.push(`## ${s.title}`, '')
-    if (s.note) out.push(s.note, '')
-    if (!s.items.length) out.push('Nothing to do.', '')
-    else {
-      for (const item of s.items) out.push(`- [${done.has(itemLine(item)) ? 'x' : ' '}] ${itemLine(item)}`)
-      out.push('')
-    }
+  const render = s => {
+    const lines = [`## ${s.title}`, '']
+    if (s.note) lines.push(s.note, '')
+    if (!s.items.length) lines.push('Nothing to do.')
+    else for (const item of s.items) lines.push(`- [${done.has(itemLine(item)) ? 'x' : ' '}] ${itemLine(item)}`)
+    return lines
   }
+  const merged = existing.sections.map(s => s.lines)
+  for (const s of sections) {
+    const i = existing.sections.findIndex(e => e.title === s.title)
+    if (i >= 0) merged[i] = render(s)
+    else merged.push(render(s))
+  }
+  const out = [`# ${title || existing.title || 'Upgrade worklist'}`, '', INTRO, '']
+  for (const lines of merged) out.push(...lines, '')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, out.join('\n'))
 }
