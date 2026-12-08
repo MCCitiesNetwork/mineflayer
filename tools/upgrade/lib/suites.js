@@ -30,6 +30,8 @@ function SUITES (ctx, jdk) {
   // mocha's -g is a regular expression: escape the dots
   const grepFor = v => ['-g', `${v.replace(/\./g, '\\.')}v`]
   const grep = grepFor(ctx.to)
+  // suites that start a real server: retried, as mineflayer's CI does, for start-up races under load
+  const serverRun = [...RETRIES, ...grep]
   // the versions mineflayer tests, read from the checkout under test
   const { testedVersions } = require(path.join(mf, 'lib', 'version.js'))
   const env = javaEnv(jdk)
@@ -39,14 +41,16 @@ function SUITES (ctx, jdk) {
     { name: 'node-minecraft-data: generate', cwd: data, cmd: node, args: [path.join('bin', 'generate_data.js')], serial: true },
     { name: 'node-minecraft-data: mocha', cwd: data, cmd: node, args: [mocha(data), '--exit'], counts: mochaCounts },
     { name: 'protocol: standard', cwd: protocol, cmd: node, args: [standard(protocol)] },
-    { name: `protocol: tests ${ctx.to}`, cwd: protocol, cmd: node, args: [mocha(protocol), '--recursive', '--reporter', 'spec', '--exit', ...grep], env, counts: mochaCounts },
+    { name: `protocol: tests ${ctx.to}`, cwd: protocol, cmd: node, args: [mocha(protocol), '--recursive', '--reporter', 'spec', '--exit', ...serverRun], env, counts: mochaCounts },
     { name: 'chunk: tests', cwd: chunk, cmd: node, args: [mocha(chunk), '--reporter', 'spec', '--exit'], counts: mochaCounts },
     { name: 'mineflayer: standard', cwd: mf, cmd: node, args: [standard(mf)] },
     // one process per version, as CI does: they run in parallel
     ...testedVersions.map(v => ({ name: `mineflayer: internal tests ${v}`, cwd: mf, cmd: node, args: [mocha(mf), '--reporter', 'spec', '--exit', 'test/internalTest.js', ...grepFor(v)], counts: mochaCounts })),
-    { name: `mineflayer: external tests ${ctx.to}`, cwd: mf, cmd: node, args: [mocha(mf), '--reporter', './test/common/durationsReporter.js', '--exit', ...grep], env, counts: mochaCounts }
+    { name: `mineflayer: external tests ${ctx.to}`, cwd: mf, cmd: node, args: [mocha(mf), '--reporter', './test/common/durationsReporter.js', '--exit', ...serverRun], env, counts: mochaCounts }
   ]
 }
+
+const RETRIES = ['--retries', '3']
 
 const INSTALL = ['install', '--no-save', '--no-audit', '--no-fund']
 

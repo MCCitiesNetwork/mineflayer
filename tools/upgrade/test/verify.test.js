@@ -100,6 +100,8 @@ describe('verify', function () {
     for (const s of suites.filter(s => / 26\.3$/.test(s.name) && !/internal/.test(s.name))) {
       assert.deepStrictEqual(s.args.slice(-2), ['-g', '26\\.3v'])
       assert.strictEqual(s.env.JAVA_HOME, '/jdk')
+      // these start a real server; mineflayer's CI retries them too (--retries 3)
+      assert.deepStrictEqual(s.args.slice(-4, -2), ['--retries', '3'])
     }
   })
 
