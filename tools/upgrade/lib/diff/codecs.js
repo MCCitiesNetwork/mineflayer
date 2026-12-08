@@ -26,10 +26,18 @@ async function disassemble (dir, javap, classes) {
   for (let i = 0; i < classes.length; i += 150) {
     const batch = classes.slice(i, i + 150)
     const { stdout } = await run(javap, ['-c', '-p', '-cp', dir, ...batch])
-    // javap prints "Compiled from ..." before each class
-    const parts = stdout.replace(/\r\n/g, '\n').split(/^Compiled from .*$/m).slice(1)
-    parts.forEach((p, j) => { out[batch[j]] = p })
+    Object.assign(out, splitJavap(stdout, batch))
   }
+  return out
+}
+
+// javap prints "Compiled from ..." before each class it read from a class with a
+// SourceFile attribute; the dumps are paired with the classes by position.
+function splitJavap (stdout, batch) {
+  const parts = stdout.replace(/\r\n/g, '\n').split(/^Compiled from .*$/m).slice(1)
+  if (parts.length !== batch.length) throw new Error(`javap: ${batch.length} classes but ${parts.length} dumps (a class without "Compiled from"?); cannot pair them`)
+  const out = {}
+  parts.forEach((p, j) => { out[batch[j]] = p })
   return out
 }
 
@@ -83,4 +91,4 @@ async function diffCodecs (oldClasses, newClasses, javap, outDir) {
   return { added, removed, changed, oldCount: oldCls.length, newCount: newCls.length }
 }
 
-module.exports = { diffCodecs, relevant }
+module.exports = { diffCodecs, relevant, splitJavap }

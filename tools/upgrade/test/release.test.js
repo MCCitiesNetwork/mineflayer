@@ -61,6 +61,25 @@ describe('release', function () {
     assert.match(r.details.error, /mineflayer/)
   })
 
+  it('refuses untracked files, naming the repo', async () => {
+    fs.writeFileSync(path.join(ws.repos.data, 'protocol.json'), '{}')
+    const r = await release.run(ctx())
+    assert.strictEqual(r.ok, false)
+    assert.match(r.details.error, /node-minecraft-data/)
+  })
+
+  it('refuses a repo on master, main or a detached HEAD: it would print a push to it', async () => {
+    await git(ws.mineflayer, 'branch', '-m', 'master')
+    let r = await release.run(ctx())
+    assert.strictEqual(r.ok, false)
+    assert.match(r.details.error, /mineflayer.*master/)
+    await git(ws.mineflayer, 'branch', '-m', 'pc9_9')
+    await git(ws.repos.chunk, 'checkout', '-q', '--detach')
+    r = await release.run(ctx())
+    assert.strictEqual(r.ok, false)
+    assert.match(r.details.error, /prismarine-chunk/)
+  })
+
   it('refuses when verify recorded no SHAs', async () => {
     const c = ctx()
     delete c.state.shas

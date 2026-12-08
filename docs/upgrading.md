@@ -29,7 +29,8 @@ mc-upgrade/
 ```
 
 mineflayer itself is this checkout. Create its branch for the upgrade yourself (for 26.3 it was
-`pc26_3`); `doctor` creates the forks' `pc<version>-fixes` branches.
+`pc26_3`); `doctor` creates the forks' `pc<version>-fixes` branches. `data` and `release` refuse a
+repo on `master`, `main` or a detached HEAD.
 
 ## The stages
 
@@ -50,7 +51,7 @@ worklist is open.
 | `extract` | Compiles the vendored generator against the new client and runs it in a vanilla server | all 16 data files written |
 | `data` | Puts the registry data into node-minecraft-data (see below) and checks it | ids and block states match the reports; every entity has metadata keys |
 | (you) | Work through `worklist.md` | `verify` |
-| `verify` | Installs the clones into mineflayer and minecraft-protocol, runs every suite (below) | every suite passes and leaves nothing uncommitted |
+| `verify` (needs `data` and `diff`) | Installs the clones into mineflayer, minecraft-protocol and prismarine-chunk, runs every suite (below) | every suite passes and leaves nothing uncommitted |
 | `release` | Prints the release steps | every repo is at the commit `verify` tested |
 
 ### data
@@ -73,16 +74,20 @@ file (node-minecraft-data `2cdb43d`). Fix it, commit, run `data` again.
 
 ### verify
 
-In order, every suite running even after one fails: the data build (`compileProtocol.js`) and
-`tools/js` tests; node-minecraft-data's generated index and tests; protocol lint and its tests for
-the new version (`-g "<version>v"`); chunk tests; mineflayer lint, internal tests for all versions,
-and external tests for the new version. The last two that start a server run with the new
-version's JDK.
+Every suite runs, even after one fails. The data build (`compileProtocol.js`) and
+node-minecraft-data's generated index run first; then, in parallel (half the cores): the `tools/js`
+tests; node-minecraft-data's tests; protocol lint and its tests for the new version
+(`-g "<version>v"`); chunk tests; mineflayer lint, internal tests one process per tested version (as
+CI does), and external tests for the new version. The two that start a server run with the new
+version's JDK and `--retries 3`, as mineflayer's CI does.
 
-`verify` refuses tracked changes in any of the four repos and fails if a suite leaves changes
+`verify` refuses uncommitted changes and untracked files in any of the four repos: the copies it
+installs would include them, but the commit it records would not. List a file that is not part of
+the work (a local trace, say) in that repo's `.git/info/exclude`. It fails if a suite leaves changes
 behind: the data build regenerates `protocol.json`, so commit it after editing proto.yml. A suite
-that runs no tests fails too. On success it records each repo's commit; `release` refuses if any
-repo has moved since.
+that runs no tests fails too, and so does a repo that gets a new commit while the suites run. On
+success it records each repo's commit as it was when the run started; `release` refuses if any repo
+has moved since.
 
 ### Gates and overrides
 

@@ -14,27 +14,28 @@ const repoList = ws => [
   ['prismarine-chunk', ws.repos.chunk],
   ['mineflayer', ws.mineflayer]
 ]
-const tracked = lines => lines.filter(l => !l.startsWith('??'))
 const defaultJdk = async ctx => findJdk((await mojang.getVersionJson(ctx.to)).javaVersion.majorVersion)
 
 // Tests the local work: every suite runs, even after one fails. A commit SHA
-// only names tracked content, so tracked changes block the run; untracked files
-// are reported. Anything a suite leaves behind (a regenerated protocol.json, a
-// new generated file) fails verify: generated output has to be committed.
+// only names committed content, so uncommitted changes and untracked files block
+// the run (the local copies verify installs would include them). Anything a suite
+// leaves behind (a regenerated protocol.json, a new generated file) fails verify:
+// generated output has to be committed. A repo that moves while the suites run
+// fails it too: the recorded SHAs are the ones tested.
 module.exports = {
   name: 'verify',
-  requires: ['data'],
+  requires: ['data', 'diff'],
   async run (ctx) {
     const deps = { suites: SUITES, linkLocal, jdk: defaultJdk, concurrency: Math.max(2, Math.floor(os.cpus().length / 2)), ...ctx.deps }
     const repos = repoList(ctx.ws)
-    const before = {}
-    const untracked = {}
     for (const [, dir] of repos) {
-      before[dir] = await changes(dir)
-      const dirty = tracked(before[dir])
-      if (dirty.length) return { ok: false, details: { error: `${dir} has uncommitted changes; commit them first:\n${dirty.slice(0, 10).join('\n')}` } }
-      if (before[dir].length) untracked[dir] = before[dir]
+      const dirty = await changes(dir)
+      if (dirty.length) {
+        return { ok: false, details: { error: `${dir} has uncommitted changes or untracked files; commit them, or list files that are not part of the work in ${path.join(dir, '.git', 'info', 'exclude')}:\n${dirty.slice(0, 10).join('\n')}` } }
+      }
     }
+    const shas = {}
+    for (const [name, dir] of repos) shas[name] = await git(dir, 'rev-parse', 'HEAD')
 
     const jdk = await deps.jdk(ctx)
     ctx.log('installing the workspace clones into mineflayer and minecraft-protocol')
@@ -73,13 +74,16 @@ module.exports = {
 
     const dirtyAfter = {}
     for (const [, dir] of repos) {
-      const left = (await changes(dir)).filter(l => !before[dir].includes(l))
+      const left = await changes(dir)
       if (left.length) dirtyAfter[dir] = left
     }
-    const shas = {}
-    for (const [name, dir] of repos) shas[name] = await git(dir, 'rev-parse', 'HEAD')
-    const ok = suites.every(s => s.ok) && !Object.keys(dirtyAfter).length
+    const moved = []
+    for (const [name, dir] of repos) {
+      const now = await git(dir, 'rev-parse', 'HEAD')
+      if (now !== shas[name]) moved.push(`${name} (${dir}) moved from ${shas[name].slice(0, 9)} to ${now.slice(0, 9)} during verify`)
+    }
+    const ok = suites.every(s => s.ok) && !Object.keys(dirtyAfter).length && !moved.length
     if (ok) recordShas(ctx.to, shas)
-    return { ok, details: { suites, shas, dirtyAfter, untracked, logs: logDir } }
+    return { ok, details: { suites, shas, dirtyAfter, logs: logDir, ...(moved.length ? { error: `${moved.join('; ')}; run verify again` } : {}) } }
   }
 }

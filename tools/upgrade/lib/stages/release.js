@@ -1,5 +1,5 @@
 const { run } = require('../proc')
-const { git, changes, currentBranch } = require('../git')
+const { git, changes, currentBranch, notWorkBranch } = require('../git')
 
 const ORG = 'MCCitiesNetwork'
 // mineflayer's dependency name -> MCN fork
@@ -29,8 +29,10 @@ module.exports = {
     const shas = ctx.state.shas
     if (!shas) return { ok: false, details: { error: 'verify has recorded no commit SHAs; run verify' } }
     for (const [name, dir] of repos) {
-      const dirty = (await changes(dir)).filter(l => !l.startsWith('??'))
-      if (dirty.length) return { ok: false, details: { error: `${name} (${dir}) has uncommitted changes; commit them and run verify again` } }
+      const dirty = await changes(dir)
+      if (dirty.length) return { ok: false, details: { error: `${name} (${dir}) has uncommitted changes or untracked files; commit them and run verify again` } }
+      const branchProblem = await notWorkBranch(dir)
+      if (branchProblem) return { ok: false, details: { error: `${name} (${dir}) ${branchProblem}; create one, run verify again, then release` } }
       const head = await git(dir, 'rev-parse', 'HEAD')
       if (head !== shas[name]) return { ok: false, details: { error: `${name} (${dir}) is at ${head.slice(0, 9)}, verify tested ${String(shas[name]).slice(0, 9)}; run verify again` } }
     }

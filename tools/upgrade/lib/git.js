@@ -20,4 +20,15 @@ async function changes (cwd) {
 const head = cwd => git(cwd, 'rev-parse', 'HEAD')
 const currentBranch = cwd => git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD')
 
-module.exports = { git, refExists, changes, head, currentBranch }
+// Why a repo's branch is not one to commit the upgrade on or push from: the
+// default branch or a detached HEAD. null when it is.
+async function notWorkBranch (cwd) {
+  const branch = await currentBranch(cwd)
+  if (branch === 'HEAD') return 'is on a detached HEAD'
+  let remoteDefault = null
+  try { remoteDefault = (await git(cwd, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')).replace(/^origin\//, '') } catch {}
+  if (['master', 'main', remoteDefault].includes(branch)) return `is on ${branch}, not a branch of its own for the upgrade`
+  return null
+}
+
+module.exports = { git, refExists, changes, head, currentBranch, notWorkBranch }

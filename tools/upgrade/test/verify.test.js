@@ -69,6 +69,28 @@ describe('verify', function () {
     assert.ok(!fs.existsSync(marker))
   })
 
+  // an untracked file is installed and tested, but is not in the commit verify records
+  it('refuses untracked files in any repo, naming the repo and the file', async () => {
+    fs.writeFileSync(path.join(ws.repos.data, 'protocol.json'), '{}')
+    const r = await verify.run(ctx([fake('a', ws.repos.data, '  1 passing')]))
+    assert.strictEqual(r.ok, false)
+    assert.ok(r.details.error.includes(ws.repos.data), r.details.error)
+    assert.match(r.details.error, /protocol\.json/)
+    assert.match(r.details.error, /info[\\/]exclude/)
+  })
+
+  it('fails, recording nothing, when a repo gets a new commit while the suites run', async () => {
+    const commit = `require('child_process').execFileSync('git', ['-C', ${JSON.stringify(ws.repos.chunk)}, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'mid-run']);`
+    const r = await verify.run(ctx([fake('a', ws.repos.data, '  1 passing', 0, commit)]))
+    assert.strictEqual(r.ok, false)
+    assert.match(r.details.error, /prismarine-chunk .*moved/)
+    assert.strictEqual(loadState('9.9').shas, undefined)
+  })
+
+  it('requires diff as well as data, so the worklist cannot be skipped', () => {
+    assert.deepStrictEqual(verify.requires, ['data', 'diff'])
+  })
+
   it('fails when a suite leaves tracked changes behind (generated files not committed)', async () => {
     const file = path.join(ws.repos.data, 'file.txt')
     const r = await verify.run(ctx([fake('build', ws.repos.data, '', 0, `require('fs').writeFileSync(${JSON.stringify(file)}, 'regenerated');`)]))

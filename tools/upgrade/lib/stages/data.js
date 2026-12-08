@@ -1,7 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { run } = require('../proc')
-const { git, changes } = require('../git')
+const { git, changes, notWorkBranch } = require('../git')
 const upstream = require('../upstream')
 const { entityMetadataKeys } = require('../entity-metadata')
 const { compareDataDirs, GENERATED_FILES, NONDETERMINISTIC } = require('../compare-data')
@@ -11,10 +11,11 @@ const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 // keep whatever final newline the file had
 const writeJsonLike = (file, value, original) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + (original.endsWith('\n') ? '\n' : ''))
 
-// The stage only ever writes under minecraft-data/data; commit just that.
+// The stage writes under minecraft-data/data, and incrementVersion.js adds a
+// version the README does not list yet to it; commit just those.
 async function commitData (repo, message) {
   if (!(await changes(repo)).length) return null
-  await git(repo, 'add', '--all', '--', 'minecraft-data/data')
+  await git(repo, 'add', '--all', '--', 'minecraft-data/data', 'minecraft-data/README.md')
   await git(repo, 'commit', '-q', '-m', message)
   return (await git(repo, 'rev-parse', 'HEAD')).trim()
 }
@@ -26,6 +27,7 @@ const depsOf = ctx => ({ upstream, entityMetadataKeys, ...ctx.deps })
 // does, then checks it against the vanilla server's reports.
 module.exports = {
   name: 'data',
+  commitData,
   async requires (ctx) {
     return (await depsOf(ctx).upstream.findUpstreamArtifact(ctx.to)) ? ['fetch'] : ['fetch', 'extract']
   },
@@ -38,6 +40,8 @@ module.exports = {
 
     const dirty = await changes(repo)
     if (dirty.length) return { ok: false, details: { error: `${repo} has uncommitted changes; commit or stash them first`, dirty } }
+    const branchProblem = await notWorkBranch(repo)
+    if (branchProblem) return { ok: false, details: { error: `${repo} ${branchProblem}; run doctor, which checks out pc${ctx.to}-fixes` } }
 
     ctx.log('looking for the upstream generator artifact')
     const upstreamDir = await deps.upstream.downloadUpstream(ctx.to, path.join(ctx.ws.cache, 'upstream-generator'))
