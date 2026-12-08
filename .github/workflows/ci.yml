@@ -66,8 +66,6 @@ jobs:
           java-package: jre
       - name: Install Dependencies
         run: npm install
-      # Until minecraft-data ships 26.3: build the data from the PrismarineJS/minecraft-data#1300 branch
-      - run: cd node_modules && cd minecraft-data && mv minecraft-data minecraft-data-old && git clone -b pc_26_3 https://github.com/PrismarineJS/minecraft-data --depth 1 && node bin/generate_data.js
 
       # Per-test durations from the last 10 master runs of this version group, so a PR gets a
       # comment listing tests it made more than 2x slower than all of them
