@@ -22,7 +22,7 @@
   "license": "MIT",
   "dependencies": {
     "minecraft-data": "github:MCCitiesNetwork/node-minecraft-data#pc26_3-fixes",
-    "minecraft-protocol": "github:PrismarineJS/node-minecraft-protocol#a3c018efbf1b8645f16427e7b4a8185ea4218ee2",
+    "minecraft-protocol": "github:MCCitiesNetwork/node-minecraft-protocol#pc26_3-fixes",
     "mojangson": "^2.0.4",
     "prismarine-biome": "^1.1.1",
     "prismarine-block": "^1.22.0",
