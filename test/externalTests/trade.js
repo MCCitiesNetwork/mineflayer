@@ -22,7 +22,10 @@ module.exports = () => async (bot) => {
   // One stack per deposit, in the order the trades consume them: transfer takes
   // the first matching stack, so every deposit is a single pick-up and place
   // instead of splitting a bigger stack one right click at a time.
-  const emeraldPrice1 = testFluctuations ? 4 : 2
+  // price = 2 + floor(2 * demand 60 * 0.05) + specialPrice -4 = 4. From 26.3 the villager resets special
+  // prices when trading starts, so the summoned specialPrice is dropped: 2 + 6 = 8.
+  const specialPriceResetOnTrade = bot.registry.version['>=']('26.3')
+  const emeraldPrice1 = testFluctuations ? (specialPriceResetOnTrade ? 8 : 4) : 2
   const emeraldStacks = [emeraldPrice1, 2, 1, 36].flatMap(price => Array(trades).fill(price))
   const bookStacks = Array(trades).fill(1)
   let shouldHaveEmeralds = emeraldStacks.reduce((a, b) => a + b, 0)
@@ -62,7 +65,7 @@ module.exports = () => async (bot) => {
     assert.strictEqual(output.count, 2)
 
     await bot.trade(villager, 0, trades)
-    shouldHaveEmeralds -= testFluctuations ? (2 * 2 * trades) : (2 * trades)
+    shouldHaveEmeralds -= emeraldPrice1 * trades
     assert.strictEqual(bot.currentWindow.count(bot.registry.itemsByName.emerald.id), shouldHaveEmeralds)
     assert.strictEqual(bot.currentWindow.count(bot.registry.itemsByName.pumpkin_pie.id), 2 * trades)
   }
