@@ -36,4 +36,24 @@ function run (cmd, args, opts = {}) {
   })
 }
 
-module.exports = { run }
+// npm's own CLI script, run with this node: npm is a .cmd on Windows, which
+// cannot be spawned without a shell.
+function npmCli () {
+  const fs = require('fs')
+  const path = require('path')
+  const bin = path.dirname(process.execPath)
+  const candidates = [
+    process.env.npm_execpath,
+    path.join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(bin, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  ].filter(p => p && /npm-cli\.js$/.test(p))
+  const found = candidates.find(p => fs.existsSync(p))
+  if (!found) throw new Error(`npm-cli.js not found next to ${process.execPath}`)
+  return found
+}
+
+function npm (args, opts) {
+  return run(process.execPath, [npmCli(), ...args], opts)
+}
+
+module.exports = { run, npm }

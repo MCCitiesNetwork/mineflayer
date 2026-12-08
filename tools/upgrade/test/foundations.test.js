@@ -6,7 +6,7 @@ const path = require('path')
 const http = require('http')
 const crypto = require('crypto')
 
-const { run } = require('../lib/proc')
+const { run, npm } = require('../lib/proc')
 const { download } = require('../lib/download')
 const { findJdk } = require('../lib/java')
 const { workspace } = require('../lib/workspace')
@@ -118,6 +118,12 @@ describe('foundations', function () {
     it('passes arguments with spaces through untouched', async () => {
       const { stdout } = await run(process.execPath, ['-e', 'console.log(process.argv[1])', 'a b "c"'])
       assert.strictEqual(stdout.trim(), 'a b "c"')
+    })
+
+    it('npm runs without a shell on every platform', async function () {
+      this.timeout(30000)
+      const { stdout } = await npm(['--version'])
+      assert.match(stdout.trim(), /^\d+\.\d+\.\d+/)
     })
 
     it('rejects when the command does not exist', async () => {

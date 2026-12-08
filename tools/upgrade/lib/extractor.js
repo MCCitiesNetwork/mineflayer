@@ -3,6 +3,7 @@ const net = require('net')
 const path = require('path')
 const { run } = require('./proc')
 const { download } = require('./download')
+const { writeArgFile } = require('./argfile')
 
 const SRC = path.join(__dirname, '..', 'extractor', 'src')
 
@@ -24,12 +25,6 @@ function javaFiles (dir) {
     const p = path.join(dir, e.name)
     return e.isDirectory() ? javaFiles(p) : e.name.endsWith('.java') ? [p] : []
   })
-}
-
-// A java @argfile: one quoted argument per line, forward slashes (backslash escapes inside quotes).
-function writeArgFile (file, args) {
-  fs.writeFileSync(file, args.map(a => '"' + a.replace(/\\/g, '/').replace(/"/g, '\\"') + '"').join('\n') + '\n')
-  return '@' + file
 }
 
 // Compiles the vendored generator sources and the launcher into outDir.
