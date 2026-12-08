@@ -79,6 +79,13 @@ async function main (argv, { stages = defaultStages(), stdin = process.stdin, ou
   }
   if (stage.record !== false) recordStage(opts.to, stage.name, result.ok, result.details)
   log(`${stage.name}: ${result.ok ? 'ok' : 'FAILED'}`)
+  if (!result.ok) {
+    const d = result.details || {}
+    if (d.error && !d.error.includes('\n    at ')) log(`  ${d.error}`) // a thrown error was printed above
+    const problems = Array.isArray(d.problems) ? d.problems : []
+    for (const p of problems.slice(0, 20)) log(`  ${p}`)
+    if (problems.length > 20) log(`  ... ${problems.length - 20} more (see status)`)
+  }
   return result.ok ? 0 : 1
 }
 

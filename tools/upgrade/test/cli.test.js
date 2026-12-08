@@ -46,6 +46,20 @@ describe('cli', function () {
     assert.strictEqual((await go(['dyn', '--from', '26.3', '--to', '26.5'])).code, 0)
   })
 
+  it('prints why a stage failed: its error and any problems it lists', async () => {
+    stages.refuse = { name: 'refuse', requires: [], run: async () => ({ ok: false, details: { error: 'prismarine-chunk moved; run verify again' } }) }
+    stages.check = { name: 'check', requires: [], run: async () => ({ ok: false, details: { problems: ['blocks: stone has id 2', 'items: air missing'] } }) }
+    try {
+      const r = await go(['refuse', '--from', '26.3', '--to', '26.4'])
+      assert.strictEqual(r.code, 1)
+      assert.match(r.text, /refuse: FAILED/)
+      assert.match(r.text, /prismarine-chunk moved; run verify again/)
+      const c = await go(['check', '--from', '26.3', '--to', '26.4'])
+      assert.match(c.text, /blocks: stone has id 2/)
+      assert.match(c.text, /items: air missing/)
+    } finally { delete stages.refuse; delete stages.check }
+  })
+
   it('records a thrown stage as failed with its message and exits 1', async () => {
     const r = await go(['bad', '--from', '26.3', '--to', '26.4'])
     assert.strictEqual(r.code, 1)
