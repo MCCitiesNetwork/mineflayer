@@ -50,7 +50,7 @@
 
 - [ ] **Step 1: Write the failing tests**
 
-```js
+```text
 it('download rejects a sha1 mismatch and leaves no file', async () => {
   // local http server serving 'abc'
   await assert.rejects(download(url, dest, '0'.repeat(40)), /sha1/)
@@ -168,7 +168,7 @@ git commit -m "upgrade tooling: vendored data generator run from our own launche
 
 - [ ] **Step 1: Write the failing tests**
 
-```js
+```text
 it('requireStages throws naming the unmet stage', () => { /* fetch failed */ assert.throws(() => requireStages(v, ['doctor', 'fetch']), /fetch/) })
 it('a failed re-run replaces a passed entry', ...)
 it('confirmOverride refuses without a TTY', async () => assert.rejects(confirmOverride('fetch', 'x', { stdin: { isTTY: false } }), /interactive terminal/))
@@ -215,7 +215,7 @@ git commit -m "upgrade tooling: gated CLI with human-only overrides"
 
 - [ ] **Step 1: Write the failing tests**
 
-```js
+```text
 it('doctor fails on an unknown version with nearby ids', async () => {
   const r = await doctor.run(ctxWith({ to: '26.9' }, { manifest: fakeManifest }))
   assert.strictEqual(r.ok, false); assert.match(r.details.error, /26\.9.*26\.3/s)
@@ -262,7 +262,7 @@ Port from `../prismarine-26.3/tools/`: `cmp-ids.js` and `check-ids.js` into `ids
 
 - [ ] **Step 1: Write the failing unit tests**
 
-```js
+```text
 it('countOpen counts open and done boxes', ...) // '- [ ] a\n- [x] b\n- [ ] c' -> {open: 2, done: 1}
 it('compareEnum reports a missing entry and a reorder', ...)
 ```
@@ -307,7 +307,7 @@ git commit -m "upgrade tooling: diff stage and worklist"
 
 - [ ] **Step 1: Write the failing unit test for `checkIds`**
 
-```js
+```text
 it('reports a block whose state range differs from blocks.json', ...) // fixture with one block, minStateId off by one -> one problem naming the block
 ```
 
@@ -343,7 +343,7 @@ git commit -m "upgrade tooling: extract and data stages"
 
 - [ ] **Step 1: Write the failing tests**
 
-```js
+```text
 it('fails when any suite fails and still runs the rest', ...)  // three fake suites, the second exits 1 -> ok false, all three in details
 it('refuses a repo with uncommitted changes, naming it', ...)  // temp git repo with a modified file
 it('records the four repos commit SHAs on success', ...)
@@ -374,7 +374,7 @@ git commit -m "upgrade tooling: verify stage against the local clones"
 
 - [ ] **Step 1: Write the failing tests**
 
-```js
+```text
 it('refuses after a new commit in any repo, naming it', ...)
 it('prints merges as human steps with --merge', ...) // output includes 'gh pr merge 1 --repo MCCitiesNetwork/node-minecraft-data --merge' under a 'a person runs this' marker
 ```
