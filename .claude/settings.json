@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(*cli.js*--force*)",
+      "Bash(*state.json*)",
+      "Bash(gh pr merge*)",
+      "Bash(gh api *pulls/*/merge*)",
+      "PowerShell(*cli.js*--force*)",
+      "PowerShell(*state.json*)",
+      "PowerShell(gh pr merge*)",
+      "PowerShell(gh api *pulls/*/merge*)",
+      "Edit(//**/work/*/state.json)",
+      "Edit(//c/**/work/*/state.json)",
+      "Edit(//d/**/work/*/state.json)"
+    ]
+  }
+}

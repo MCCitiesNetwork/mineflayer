@@ -10,6 +10,7 @@
     "pretest": "npm run lint",
     "lint": "standard && standard-markdown",
     "fix": "standard --fix && standard-markdown --fix",
+    "upgrade:test": "mocha tools/upgrade/test",
     "prepublishOnly": "cp docs/README.md README.md"
   },
   "repository": {
