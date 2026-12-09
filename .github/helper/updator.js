@@ -38,7 +38,7 @@ async function main () {
   const currentContentsReadme = fs.readFileSync(readmePath, 'utf8')
   if (!currentContentsReadme.includes(newVersion)) {
     const newReadmeContents = currentContentsReadme
-      .replace(/Minecraft 1\.8 to [0-9A-Za-z._-]+ \(/, `Minecraft 1.8 to ${newVersion} (`)
+      .replace(/Minecraft ([0-9A-Za-z._-]+) to [0-9A-Za-z._-]+ \(/, `Minecraft $1 to ${newVersion} (`)
       .replace(') <!--version-->', `, ${newVersion}) <!--version-->`)
     fs.writeFileSync(readmePath, newReadmeContents)
     console.log('Updated README with new version:', newVersion)

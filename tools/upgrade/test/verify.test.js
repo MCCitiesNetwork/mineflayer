@@ -117,8 +117,8 @@ describe('verify', function () {
       'data: tools/js tests', 'node-minecraft-data: mocha', 'protocol: standard', 'protocol: tests 26.3', 'chunk: tests',
       'mineflayer: standard', ...versions.map(v => `mineflayer: internal tests ${v}`), 'mineflayer: external tests 26.3'
     ])
-    const internal = suites.find(s => s.name === 'mineflayer: internal tests 1.21.1')
-    assert.deepStrictEqual(internal.args.slice(-3), ['test/internalTest.js', '-g', '1\\.21\\.1v'])
+    const internal = suites.find(s => s.name === 'mineflayer: internal tests 1.21.11')
+    assert.deepStrictEqual(internal.args.slice(-3), ['test/internalTest.js', '-g', '1\\.21\\.11v'])
     for (const s of suites.filter(s => / 26\.3$/.test(s.name) && !/internal/.test(s.name))) {
       assert.deepStrictEqual(s.args.slice(-2), ['-g', '26\\.3v'])
       assert.strictEqual(s.env.JAVA_HOME, '/jdk')
