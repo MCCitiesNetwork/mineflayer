@@ -110,9 +110,10 @@ async function linkLocal (ctx, { npm: npmRun = npm, exists = fs.existsSync, tool
     [chunk, ctx.ws.mineflayer, 'prismarine-chunk'],
     [data, protocol, 'minecraft-data'],
     [data, chunk, 'minecraft-data'],
-    // their own tests require themselves through a "file:." self-dependency
+    // their own tests (and mineflayer's examples) require themselves through a "file:." self-dependency
     [protocol, protocol, 'minecraft-protocol'],
-    [chunk, chunk, 'prismarine-chunk']
+    [chunk, chunk, 'prismarine-chunk'],
+    [ctx.ws.mineflayer, ctx.ws.mineflayer, 'mineflayer']
   ]
   for (const [src, consumer, name] of placements) {
     if (place(src, consumer, name)) ctx.log?.(`copied the ${name} clone into ${path.basename(consumer)}: npm had left another copy`)

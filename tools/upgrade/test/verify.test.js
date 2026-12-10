@@ -173,7 +173,8 @@ describe('verify', function () {
       ['/r/data', '/r/protocol', 'minecraft-data'],
       ['/r/data', '/r/chunk', 'minecraft-data'],
       ['/r/protocol', '/r/protocol', 'minecraft-protocol'],
-      ['/r/chunk', '/r/chunk', 'prismarine-chunk']
+      ['/r/chunk', '/r/chunk', 'prismarine-chunk'],
+      ['/r/mineflayer', '/r/mineflayer', 'mineflayer']
     ])
   })
 
