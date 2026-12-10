@@ -5,6 +5,7 @@ const path = require('path')
 const { npm } = require('./proc')
 const { ensureToolsDeps } = require('./entity-metadata')
 const fs = require('fs')
+const { execFileSync } = require('child_process')
 
 function mochaCounts (stdout = '') {
   const n = re => { const m = re.exec(stdout); return m ? Number(m[1]) : 0 }
@@ -54,12 +55,47 @@ const RETRIES = ['--retries', '3']
 
 const INSTALL = ['install', '--no-save', '--no-audit', '--no-fund']
 
+// Written into each placed copy: the clone and commit it was copied from.
+const STAMP = '.mc-upgrade-source'
+
+const gitHead = dir => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+
+// Copies a clone over node_modules/<name>, leaving out its node_modules and .git and keeping
+// the installed copy's own node_modules (dependencies npm nested there).
+function copyClone (src, dest) {
+  fs.mkdirSync(dest, { recursive: true })
+  for (const entry of fs.readdirSync(dest)) {
+    if (entry !== 'node_modules') fs.rmSync(path.join(dest, entry), { recursive: true, force: true })
+  }
+  // entry by entry, so a repo can be copied into its own node_modules (a "file:." self-dependency)
+  const skip = /(^|[\\/])(node_modules|\.git)([\\/]|$)/
+  for (const entry of fs.readdirSync(src)) {
+    if (entry === 'node_modules' || entry === '.git') continue
+    fs.cpSync(path.join(src, entry), path.join(dest, entry), { recursive: true, filter: s => !skip.test(path.relative(src, s)) })
+  }
+}
+
+// npm's install does not leave the clone's current commit in place reliably:
+// minecraft-protocol's "file:." self-dependency re-requests its github: minecraft-data spec
+// and npm REPLACEs the clone with it, and npm keeps an earlier copy of a folder dependency
+// whose version has not changed. Copies the clone over unless the copy is stamped with the
+// clone's HEAD (verify runs on clean trees, so HEAD names the content); returns whether it did.
+function placeClone (src, consumer, name, { head = gitHead } = {}) {
+  const dest = path.join(consumer, 'node_modules', name)
+  const stamp = `${path.resolve(src)}@${head(src)}`
+  const stampFile = path.join(dest, STAMP)
+  if (fs.existsSync(stampFile) && fs.readFileSync(stampFile, 'utf8') === stamp) return false
+  copyClone(src, dest)
+  fs.writeFileSync(stampFile, stamp)
+  return true
+}
+
 // Installs the workspace clones (copies, not links: --install-links) into
 // mineflayer, minecraft-protocol and prismarine-chunk, without touching
 // package.json or the lock file, so the suites test the local work rather than
 // what is on GitHub or npm. chunk has no direct minecraft-data dependency: its
 // tests reach it through prismarine-registry, which takes the top-level copy.
-async function linkLocal (ctx, { npm: npmRun = npm, exists = fs.existsSync, toolsDeps = ensureToolsDeps } = {}) {
+async function linkLocal (ctx, { npm: npmRun = npm, exists = fs.existsSync, toolsDeps = ensureToolsDeps, place = placeClone } = {}) {
   const { data, protocol, chunk } = ctx.ws.repos
   for (const dir of [data, chunk]) {
     if (!exists(path.join(dir, 'node_modules'))) await npmRun(INSTALL, { cwd: dir })
@@ -68,6 +104,19 @@ async function linkLocal (ctx, { npm: npmRun = npm, exists = fs.existsSync, tool
   await npmRun([...INSTALL, '--install-links', data, protocol, chunk], { cwd: ctx.ws.mineflayer })
   await npmRun([...INSTALL, '--install-links', data], { cwd: protocol })
   await npmRun([...INSTALL, '--install-links', data], { cwd: chunk })
+  const placements = [
+    [data, ctx.ws.mineflayer, 'minecraft-data'],
+    [protocol, ctx.ws.mineflayer, 'minecraft-protocol'],
+    [chunk, ctx.ws.mineflayer, 'prismarine-chunk'],
+    [data, protocol, 'minecraft-data'],
+    [data, chunk, 'minecraft-data'],
+    // their own tests require themselves through a "file:." self-dependency
+    [protocol, protocol, 'minecraft-protocol'],
+    [chunk, chunk, 'prismarine-chunk']
+  ]
+  for (const [src, consumer, name] of placements) {
+    if (place(src, consumer, name)) ctx.log?.(`copied the ${name} clone into ${path.basename(consumer)}: npm had left another copy`)
+  }
 }
 
-module.exports = { SUITES, linkLocal, mochaCounts, javaEnv }
+module.exports = { SUITES, linkLocal, placeClone, mochaCounts, javaEnv }

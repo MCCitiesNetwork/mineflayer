@@ -35,6 +35,40 @@ describe('data', function () {
     assert.deepStrictEqual(await changes(repo), [])
   })
 
+  // without a dataVersion every version compares as >= the new one, so "<new>..latest" features
+  // turned on for 1.7 in the 26.4 round
+  describe('completeProtocolVersion', () => {
+    let mcData, file
+    const scaffolded = [
+      { version: 778, minecraftVersion: '9.9', majorVersion: '9.9', releaseType: 'release' },
+      { minecraftVersion: '9.8', version: 777, dataVersion: 5023, usesNetty: true, majorVersion: '9.8', releaseType: 'release' }
+    ]
+    beforeEach(() => {
+      mcData = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-upgrade-pv-'))
+      file = path.join(mcData, 'data', 'pc', 'common', 'protocolVersions.json')
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify(scaffolded, null, 2) + '\n')
+    })
+
+    it('fills in dataVersion from the jar\'s world_version, in the release entries\' key order', () => {
+      assert.strictEqual(data.completeProtocolVersion(mcData, '9.9', { world_version: 5136 }), true)
+      const text = fs.readFileSync(file, 'utf8')
+      const [entry, previous] = JSON.parse(text)
+      assert.deepStrictEqual(Object.entries(entry), [['minecraftVersion', '9.9'], ['version', 778], ['dataVersion', 5136], ['usesNetty', true], ['majorVersion', '9.9'], ['releaseType', 'release']])
+      assert.deepStrictEqual(previous, scaffolded[1])
+      assert.ok(text.endsWith(']\n'))
+    })
+
+    it('leaves a complete entry alone', () => {
+      data.completeProtocolVersion(mcData, '9.9', { world_version: 5136 })
+      assert.strictEqual(data.completeProtocolVersion(mcData, '9.9', { world_version: 5136 }), false)
+    })
+
+    it('refuses a jar version.json without a world_version', () => {
+      assert.throws(() => data.completeProtocolVersion(mcData, '9.9', {}), /world_version/)
+    })
+  })
+
   it('refuses when node-minecraft-data is on master, without touching it', async () => {
     const repo = await dataRepo('master')
     const ctx = {

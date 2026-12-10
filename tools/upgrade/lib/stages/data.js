@@ -20,6 +20,26 @@ async function commitData (repo, message) {
   return (await git(repo, 'rev-parse', 'HEAD')).trim()
 }
 
+// incrementVersion.js writes the new protocolVersions.json entry without dataVersion or usesNetty.
+// Version comparisons go through dataVersion, so without it every version compares as at least
+// the new one and every "<new>..latest" feature is on for all of them. Fills both in from the
+// jar's version.json (world_version), in the order the other release entries have. Returns
+// whether the file changed.
+function completeProtocolVersion (mcData, version, jarVersion) {
+  const file = path.join(mcData, 'data', 'pc', 'common', 'protocolVersions.json')
+  const text = fs.readFileSync(file, 'utf8')
+  const list = JSON.parse(text)
+  const i = list.findIndex(e => e.minecraftVersion === version)
+  if (i < 0) throw new Error(`protocolVersions.json has no entry for ${version}`)
+  const e = list[i]
+  if (e.dataVersion === jarVersion.world_version && e.usesNetty === true) return false
+  if (!Number.isInteger(jarVersion.world_version)) throw new Error(`the jar's version.json has no world_version for ${version}`)
+  const { minecraftVersion, version: protocol, dataVersion, usesNetty, ...rest } = e
+  list[i] = { minecraftVersion, version: protocol, dataVersion: jarVersion.world_version, usesNetty: true, ...rest }
+  writeJsonLike(file, list, text)
+  return true
+}
+
 const depsOf = ctx => ({ upstream, entityMetadataKeys, ...ctx.deps })
 
 // Puts the new version's registry data into node-minecraft-data the way
@@ -28,6 +48,7 @@ const depsOf = ctx => ({ upstream, entityMetadataKeys, ...ctx.deps })
 module.exports = {
   name: 'data',
   commitData,
+  completeProtocolVersion,
   async requires (ctx) {
     return (await depsOf(ctx).upstream.findUpstreamArtifact(ctx.to)) ? ['fetch'] : ['fetch', 'extract']
   },
@@ -54,13 +75,17 @@ module.exports = {
 
     const dataPathsFile = path.join(mcData, 'data', 'dataPaths.json')
     const original = fs.readFileSync(dataPathsFile, 'utf8')
+    const jarVersion = readJson(path.join(work, 'server', 'classes', 'version.json'))
     if (!JSON.parse(original).pc[ctx.to]) {
-      const protocol = readJson(path.join(work, 'server', 'classes', 'version.json')).protocol_version
+      const protocol = jarVersion.protocol_version
       ctx.log(`scaffolding pc ${ctx.to} (protocol ${protocol})`)
       await run(process.execPath, [path.join('tools', 'js', 'incrementVersion.js'), 'pc', ctx.to, String(protocol)], { cwd: mcData })
       // incrementVersion.js drops the file's final newline; keep the file as it was
       writeJsonLike(dataPathsFile, readJson(dataPathsFile), original)
+      completeProtocolVersion(mcData, ctx.to, jarVersion)
       details.scaffold = await commitData(repo, `pc ${ctx.to}: scaffold (tools/js/incrementVersion.js pc ${ctx.to} ${protocol})`)
+    } else if (completeProtocolVersion(mcData, ctx.to, jarVersion)) {
+      details.dataVersion = await commitData(repo, `pc ${ctx.to}: dataVersion ${jarVersion.world_version} in protocolVersions.json (the jar's world_version)`)
     }
 
     ctx.log(`copying the ${GENERATED_FILES.length} data files`)
