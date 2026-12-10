@@ -1672,6 +1672,60 @@ for (const supportedVersion of mineflayer.testedVersions) {
         assert.ok(Math.abs(entity.velocity.x) < 1e-6 && Math.abs(entity.velocity.z - 1) < 1e-6, `yawDelta turns the velocity with the rotation change: ${entity.velocity}`)
       })
 
+      it('reads entity velocities in blocks per tick, and adds 26.4+ add_entity_motion impulses', async function () {
+        if (!bot.supportFeature('consolidatedEntitySpawnPacket')) {
+          this.skip()
+          return
+        }
+        // 1.21.9+ sends an lpVec3 in blocks per tick (quantised, so compare loosely); before, 1/8000 block per tick
+        const lp = bot.supportFeature('entityVelocityIsLpVec3')
+        const wire = v => lp ? v : v * 8000
+        const near = (actual, x, y, z, what) => assert.ok(actual.distanceTo(vec3(x, y, z)) < 1e-3, `${what}: ${actual}`)
+        const client = (await once(server, 'playerJoin'))[0]
+        const loggedIn = once(bot, 'login')
+        client.write('login', bot.test.generateLoginPacket())
+        await loggedIn
+        const spawned = once(bot, 'entitySpawn')
+        client.write('spawn_entity', {
+          entityId: 8,
+          objectUUID: '00112233-4455-6677-8899-aabbccddeeff',
+          type: bot.registry.entitiesByName.creeper.id,
+          x: 10,
+          y: 11,
+          z: 12,
+          yaw: 0,
+          pitch: 0,
+          headPitch: 0,
+          velocity: { x: wire(0.5), y: wire(-0.25), z: wire(0.125) },
+          objectData: 0
+        })
+        const entity = (await spawned)[0]
+        near(entity.velocity, 0.5, -0.25, 0.125, 'spawn velocity')
+
+        // the plugin's listener was added first, so it has run when these resolve
+        const velocity = once(bot._client, 'entity_velocity')
+        client.write('entity_velocity', { entityId: 8, velocity: { x: wire(-0.5), y: wire(0.75), z: 0 } })
+        await velocity
+        near(entity.velocity, -0.5, 0.75, 0, 'entity_velocity')
+
+        if (!bot.registry.version['>=']('26.4')) return
+        const motion = once(bot._client, 'add_entity_motion')
+        client.write('add_entity_motion', { entityId: 8, impulse: { x: 1, y: 0.25, z: -0.5 } })
+        await motion
+        near(entity.velocity, 0.5, 1, -0.5, 'add_entity_motion adds to the current velocity')
+
+        const bot0 = bot.entity.velocity.clone()
+        const own = once(bot._client, 'add_entity_motion')
+        client.write('add_entity_motion', { entityId: bot.entity.id, impulse: { x: 0, y: 0.5, z: 0 } })
+        await own
+        near(bot.entity.velocity, bot0.x, bot0.y + 0.5, bot0.z, 'the bot\'s own knockback')
+
+        const moved = once(bot, 'entityMoved')
+        client.write('sync_entity_position', { entityId: 8, pathType: 'linear', x: 1, y: 2, z: 3, yaw: 0, pitch: 0, headYaw: 90, onGround: false })
+        await moved
+        assert.ok(Math.abs(entity.headYaw - Math.PI / 2) < 1e-6, `26.4 head yaw: ${entity.headYaw}`)
+      })
+
       it('\'itemDrop\' event', function (done) {
         const itemData = {
           itemId: 149,

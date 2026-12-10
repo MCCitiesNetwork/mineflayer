@@ -48,7 +48,7 @@ module.exports = {
     const idsReport = path.join(work, 'ids-report.json')
     fs.writeFileSync(idsReport, JSON.stringify(ids, null, 2))
 
-    ctx.log('codecs (javap on every STREAM_CODEC class of both jars)')
+    ctx.log('codecs (javap on every STREAM_CODEC class and chunk wire class of both jars)')
     const codecDir = path.join(work, 'codec-diff')
     const codecs = await diffCodecs(classes(ctx.from), classes(ctx.to), javap, codecDir)
 

@@ -6,7 +6,7 @@ const path = require('path')
 const { workspace } = require('../lib/workspace')
 const { git } = require('../lib/git')
 const { loadState } = require('../lib/state')
-const { SUITES, mochaCounts, linkLocal } = require('../lib/suites')
+const { SUITES, mochaCounts, linkLocal, placeClone } = require('../lib/suites')
 const verify = require('../lib/stages/verify')
 
 const ID = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid']
@@ -153,12 +153,85 @@ describe('verify', function () {
   it('installs the local data clone into mineflayer, minecraft-protocol and prismarine-chunk', async () => {
     const calls = []
     const w = { ...workspace(), repos: { data: '/r/data', protocol: '/r/protocol', chunk: '/r/chunk' }, mineflayer: '/r/mineflayer' }
-    await linkLocal({ ws: w }, { npm: async (args, { cwd }) => calls.push([cwd, args.filter(a => a.startsWith('/r/'))]), exists: () => true, toolsDeps: async () => {} })
+    const placed = []
+    await linkLocal({ ws: w }, {
+      npm: async (args, { cwd }) => calls.push([cwd, args.filter(a => a.startsWith('/r/'))]),
+      exists: () => true,
+      toolsDeps: async () => {},
+      place: (src, consumer, name) => { placed.push([src, consumer, name]); return false }
+    })
     assert.deepStrictEqual(calls, [
       ['/r/mineflayer', ['/r/data', '/r/protocol', '/r/chunk']],
       ['/r/protocol', ['/r/data']],
       ['/r/chunk', ['/r/data']]
     ])
+    // and then makes sure each landed from the clone
+    assert.deepStrictEqual(placed, [
+      ['/r/data', '/r/mineflayer', 'minecraft-data'],
+      ['/r/protocol', '/r/mineflayer', 'minecraft-protocol'],
+      ['/r/chunk', '/r/mineflayer', 'prismarine-chunk'],
+      ['/r/data', '/r/protocol', 'minecraft-data'],
+      ['/r/data', '/r/chunk', 'minecraft-data'],
+      ['/r/protocol', '/r/protocol', 'minecraft-protocol'],
+      ['/r/chunk', '/r/chunk', 'prismarine-chunk'],
+      ['/r/mineflayer', '/r/mineflayer', 'mineflayer']
+    ])
+  })
+
+  describe('placeClone', () => {
+    let root, clone, consumer
+    const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
+    const at = sha => ({ head: () => sha })
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-upgrade-place-'))
+      clone = path.join(root, 'clone')
+      consumer = path.join(root, 'consumer')
+      write(path.join(clone, 'index.js'), 'local')
+      write(path.join(clone, 'data', 'pc', 'new', 'protocol.json'), '{}')
+      write(path.join(clone, 'node_modules', 'dep', 'index.js'), 'clone dep')
+      write(path.join(clone, 'tools', 'js', 'node_modules', 'x.js'), 'tool dep')
+      write(path.join(clone, '.git', 'HEAD'), 'ref')
+      write(path.join(consumer, 'node_modules', 'minecraft-data', 'index.js'), 'github')
+      write(path.join(consumer, 'node_modules', 'minecraft-data', 'stale.js'), 'github only')
+      write(path.join(consumer, 'node_modules', 'minecraft-data', 'node_modules', 'nested', 'index.js'), 'nested dep')
+    })
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+    const installed = (...p) => path.join(consumer, 'node_modules', 'minecraft-data', ...p)
+
+    // minecraft-protocol's "file:." self-dependency makes npm swap the clone for its github: spec
+    it('copies the clone over a copy npm took from elsewhere, without node_modules or .git', () => {
+      assert.strictEqual(placeClone(clone, consumer, 'minecraft-data', at('aaa')), true)
+      assert.strictEqual(fs.readFileSync(installed('index.js'), 'utf8'), 'local')
+      assert.ok(fs.existsSync(installed('data', 'pc', 'new', 'protocol.json')))
+      assert.ok(!fs.existsSync(installed('stale.js')))
+      assert.ok(!fs.existsSync(installed('.git')))
+      assert.ok(!fs.existsSync(installed('tools', 'js', 'node_modules')))
+      assert.ok(!fs.existsSync(installed('node_modules', 'dep')))
+      assert.strictEqual(fs.readFileSync(installed('node_modules', 'nested', 'index.js'), 'utf8'), 'nested dep')
+    })
+
+    it('leaves a copy it placed from the same commit', () => {
+      placeClone(clone, consumer, 'minecraft-data', at('aaa'))
+      write(installed('index.js'), 'kept')
+      assert.strictEqual(placeClone(clone, consumer, 'minecraft-data', at('aaa')), false)
+      assert.strictEqual(fs.readFileSync(installed('index.js'), 'utf8'), 'kept')
+    })
+
+    it('copies a clone into its own node_modules (a "file:." self-dependency)', () => {
+      assert.strictEqual(placeClone(clone, clone, 'self', at('aaa')), true)
+      const self = path.join(clone, 'node_modules', 'self')
+      assert.strictEqual(fs.readFileSync(path.join(self, 'index.js'), 'utf8'), 'local')
+      assert.ok(!fs.existsSync(path.join(self, 'node_modules')))
+      assert.ok(!fs.existsSync(path.join(self, '.git')))
+    })
+
+    // npm keeps an earlier copy of a folder dependency whose version has not changed
+    it('recopies once the clone has moved to another commit', () => {
+      placeClone(clone, consumer, 'minecraft-data', at('aaa'))
+      write(path.join(clone, 'index.js'), 'newer')
+      assert.strictEqual(placeClone(clone, consumer, 'minecraft-data', at('bbb')), true)
+      assert.strictEqual(fs.readFileSync(installed('index.js'), 'utf8'), 'newer')
+    })
   })
 
   it('reads mocha counts', () => {

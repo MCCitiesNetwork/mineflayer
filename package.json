@@ -32,10 +32,10 @@
     "prismarine-entity": "^2.5.0",
     "prismarine-item": "^1.17.0",
     "prismarine-nbt": "^2.0.0",
-    "prismarine-physics": "github:PrismarineJS/prismarine-physics#1667e81126f6bc372510b8a60d429948c7cdfe4e",
+    "prismarine-physics": "github:MCCitiesNetwork/prismarine-physics#48ed16d4a7a90b7ccdc7aba196cc879b1e55111a",
     "prismarine-recipe": "^1.5.0",
     "prismarine-registry": "^1.10.0",
-    "prismarine-windows": "^2.9.0",
+    "prismarine-windows": "github:MCCitiesNetwork/prismarine-windows#70f1261bbe7272407d25e6b32bed4cd862ec3725",
     "prismarine-world": "^3.6.0",
     "protodef": "^1.18.0",
     "typed-emitter": "^1.0.0",
@@ -57,6 +57,7 @@
     "minecraft-data": "$minecraft-data",
     "minecraft-protocol": "$minecraft-protocol",
     "prismarine-chunk": "$prismarine-chunk",
-    "prismarine-physics": "$prismarine-physics"
+    "prismarine-physics": "$prismarine-physics",
+    "prismarine-windows": "$prismarine-windows"
   }
 }

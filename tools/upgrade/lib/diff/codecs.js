@@ -6,14 +6,35 @@ const fs = require('fs')
 const path = require('path')
 const { run } = require('../proc')
 
+// Classes that decide the chunk wire format without a STREAM_CODEC: section and palette
+// serialisation and the palette strategies (entries per axis, bits per palette kind). They are
+// compared whole, not just their ByteBuf methods: 26.4 moved section biomes to one per block by
+// changing Strategy alone, which the codec scan could not see.
+const WIRE_CLASSES = [
+  'net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData',
+  'net.minecraft.network.protocol.game.ClientboundLightUpdatePacketData',
+  'net.minecraft.world.level.chunk.Configuration',
+  'net.minecraft.world.level.chunk.GlobalPalette',
+  'net.minecraft.world.level.chunk.HashMapPalette',
+  'net.minecraft.world.level.chunk.LevelChunkSection',
+  'net.minecraft.world.level.chunk.LinearPalette',
+  'net.minecraft.world.level.chunk.PalettedContainer',
+  'net.minecraft.world.level.chunk.PalettedContainerFactory',
+  'net.minecraft.world.level.chunk.SingleValuePalette',
+  'net.minecraft.world.level.chunk.Strategy'
+]
+// nested and anonymous classes too: Strategy's per-kind switches live in Strategy$1, $2, ...
+const isWireClass = c => WIRE_CLASSES.some(w => c === w || c.startsWith(w + '$'))
+
 function codecClasses (dir) {
   const found = []
   const walk = d => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name)
       if (e.isDirectory()) walk(p)
-      else if (e.name.endsWith('.class') && fs.readFileSync(p).includes('STREAM_CODEC')) {
-        found.push(path.relative(dir, p).replace(/\\/g, '/').replace(/\.class$/, '').replace(/\//g, '.'))
+      else if (e.name.endsWith('.class')) {
+        const name = path.relative(dir, p).replace(/\\/g, '/').replace(/\.class$/, '').replace(/\//g, '.')
+        if (isWireClass(name) || fs.readFileSync(p).includes('STREAM_CODEC')) found.push(name)
       }
     }
   }
@@ -41,11 +62,13 @@ function splitJavap (stdout, batch) {
   return out
 }
 
-// The members that decide the wire format, with constant-pool indexes, bytecode
-// offsets, lambda numbering and synthetic class numbering normalised away.
-function relevant (text) {
+// The members that decide the wire format (every member, for a wire class), with
+// constant-pool indexes, bytecode offsets, lambda numbering and synthetic class
+// numbering normalised away.
+function relevant (text, whole = false) {
   const members = text.split(/\n(?= {2}\S)/)
   const keep = members.filter(m => {
+    if (whole) return true
     const head = m.split('\n')[0]
     return /static \{\};/.test(head) || /ByteBuf\b|FriendlyByteBuf|RegistryFriendlyByteBuf/.test(head.split('(')[1] || '') ||
       /lambda\$/.test(head) || / STREAM_CODEC;$/.test(head) || /^ {2}(private|public|protected)?\s*(final )?[\w.$<>[\], ]+ \w+;$/.test(head)
@@ -72,8 +95,8 @@ async function diffCodecs (oldClasses, newClasses, javap, outDir) {
   fs.mkdirSync(outDir, { recursive: true })
   const changed = []
   for (const c of both) {
-    const a = relevant(oldDis[c] || '')
-    const b = relevant(newDis[c] || '')
+    const a = relevant(oldDis[c] || '', isWireClass(c))
+    const b = relevant(newDis[c] || '', isWireClass(c))
     if (a !== b) {
       changed.push(c)
       fs.writeFileSync(path.join(outDir, c + '.old.txt'), a)
@@ -91,4 +114,4 @@ async function diffCodecs (oldClasses, newClasses, javap, outDir) {
   return { added, removed, changed, oldCount: oldCls.length, newCount: newCls.length }
 }
 
-module.exports = { diffCodecs, relevant, splitJavap }
+module.exports = { diffCodecs, relevant, splitJavap, codecClasses, isWireClass }

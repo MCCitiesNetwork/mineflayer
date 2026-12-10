@@ -17,7 +17,7 @@ First time using Node.js? You may want to start with the [tutorial](tutorial.md)
 
 ## Features
 
- * Supports Minecraft 1.21.11 to 26.3 (1.21.11, 26.1, 26.3) <!--version-->
+ * Supports Minecraft 1.21.11 to 26.4 (1.21.11, 26.1, 26.3, 26.4) <!--version-->
  * Entity knowledge and tracking.
  * Block knowledge. You can query the world around you. Milliseconds to find any block.
  * Physics and movement - handle all bounding boxes
