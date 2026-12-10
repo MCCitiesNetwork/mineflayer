@@ -32,7 +32,7 @@
     "prismarine-entity": "^2.5.0",
     "prismarine-item": "^1.17.0",
     "prismarine-nbt": "^2.0.0",
-    "prismarine-physics": "github:PrismarineJS/prismarine-physics#1667e81126f6bc372510b8a60d429948c7cdfe4e",
+    "prismarine-physics": "github:MCCitiesNetwork/prismarine-physics#48ed16d4a7a90b7ccdc7aba196cc879b1e55111a",
     "prismarine-recipe": "^1.5.0",
     "prismarine-registry": "^1.10.0",
     "prismarine-windows": "^2.9.0",
